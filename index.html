@@ -1,0 +1,541 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Bulk WhatsApp Sender</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Layout: setup column (recipients, message) beside a send queue; stacks on phones. */
+:root {
+  --bg: #f4f6f5; --surface: #ffffff; --fg: #14201c; --muted: #5a6a63; --line: #dce4e0;
+  --accent: #0c7656; --accent-fg: #ffffff; --accent-soft: #e2f1eb; --bubble: #e3f5e9;
+  --warn: #9a5800; --warn-soft: #fcefd9; --bad: #b3261e; --bad-soft: #fbe4e2;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1513; --surface: #161f1c; --fg: #e3ebe7; --muted: #93a29b; --line: #27342f;
+  --accent: #3cc694; --accent-fg: #052219; --accent-soft: #15382c; --bubble: #1b3a2e;
+  --warn: #f0b35a; --warn-soft: #3a2b13; --bad: #f2877e; --bad-soft: #3c1c1a; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1513; --surface: #161f1c; --fg: #e3ebe7; --muted: #93a29b; --line: #27342f;
+  --accent: #3cc694; --accent-fg: #052219; --accent-soft: #15382c; --bubble: #1b3a2e;
+  --warn: #f0b35a; --warn-soft: #3a2b13; --bad: #f2877e; --bad-soft: #3c1c1a; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { font-size: 24px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+section.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.step { font-family: var(--mono); font-size: 12px; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+label, .lbl { font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+.row > .field { flex: 1 1 140px; }
+input[type=text], select, textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; }
+textarea { resize: vertical; min-height: 140px; line-height: 1.5; }
+textarea#paste { min-height: 90px; font-family: var(--mono); font-size: 13px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop { border: 1.5px dashed var(--line); border-radius: var(--r); padding: 18px; text-align: center; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.drop strong { color: var(--fg); }
+.drop input { display: none; }
+button, .btn { font: inherit; font-weight: 500; border-radius: 6px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+button:hover, .btn:hover { border-color: var(--accent); }
+.btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn-primary:hover { filter: brightness(1.06); }
+.btn-primary[aria-disabled=true] { opacity: .45; pointer-events: none; }
+.btn-sm { padding: 4px 10px; font-size: 13px; }
+.linkish { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; }
+.stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.chip.ok { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+.chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.vars { display: flex; gap: 6px; flex-wrap: wrap; }
+.vars button { font-family: var(--mono); font-size: 12px; padding: 3px 8px; }
+.preview { background: var(--bg); border-radius: var(--r); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.bubble { align-self: flex-end; max-width: 92%; background: var(--bubble); border-radius: 10px 10px 2px 10px; padding: 8px 12px; white-space: pre-wrap; word-break: break-word; }
+.preview .to { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.note { font-size: 13px; color: var(--muted); }
+.note.warn { color: var(--warn); }
+.banner { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+.banner.bad { background: var(--bad-soft); color: var(--bad); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--fg); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.progress { height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .25s; }
+.qhead { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.qhead .count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.qhead .count b { color: var(--fg); font-size: 18px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); max-height: 560px; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { position: sticky; top: 0; background: var(--surface); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 500; z-index: 1; }
+td.num, td.idx { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.idx { color: var(--muted); width: 1%; }
+td.who { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.act { white-space: nowrap; text-align: right; }
+td.act > * + * { margin-left: 4px; }
+tr.done td { color: var(--muted); }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-weight: 500; }
+.pill.pending { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.pill.opened { background: var(--warn-soft); color: var(--warn); }
+.pill.sent { background: var(--accent-soft); color: var(--accent); }
+.pill.skipped, .pill.invalid { background: var(--bad-soft); color: var(--bad); }
+.foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toast { font-size: 13px; color: var(--accent); min-height: 1.2em; }
+.tips { font-size: 13px; color: var(--muted); }
+.tips ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Bulk WhatsApp Sender</h1>
+    <p>Upload a list of numbers, write one message, and send a personalised copy to each person from your own WhatsApp or WhatsApp Business. Each send opens WhatsApp with the message already typed; you press Send.</p>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <section class="panel" aria-labelledby="h-rec">
+        <h2 id="h-rec"><span class="step">1</span>Recipients</h2>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a contact list">
+          <input type="file" id="file" accept=".xlsx,.xls,.csv,.txt">
+          <strong>Upload Excel or CSV</strong><br>
+          <span>Drop a file here or click to choose. The first row should be column headings.</span>
+        </div>
+        <div class="field">
+          <label for="paste">Or type or paste a list (one person per line: name, number, company)</label>
+          <textarea id="paste" placeholder="Ahmed - 0501234567 - Northwind Retail LLC&#10;Priya - +971 55 765 4321 - Bluefin Distribution"></textarea>
+          <div><button class="btn-sm" id="usePaste">Use pasted list</button></div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="phoneCol">Phone column</label>
+            <select id="phoneCol"></select>
+          </div>
+          <div class="field" style="flex: 0 1 130px">
+            <label for="cc">Default country code</label>
+            <input type="text" id="cc" value="971" inputmode="numeric">
+          </div>
+        </div>
+        <div class="stats" id="stats"></div>
+        <p class="note" id="srcNote"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="h-msg">
+        <h2 id="h-msg"><span class="step">2</span>Message</h2>
+        <div class="field">
+          <label for="msg">Text (use {Column name} to personalise)</label>
+          <textarea id="msg"></textarea>
+        </div>
+        <div class="field">
+          <span class="lbl">Insert a column</span>
+          <div class="vars" id="vars"></div>
+        </div>
+        <div class="preview" aria-live="polite">
+          <span class="lbl">Preview for the first recipient</span>
+          <span class="to" id="pvTo"></span>
+          <div class="bubble" id="pvText"></div>
+          <span class="note warn" id="pvWarn" hidden></span>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="openIn">Open in</label>
+            <select id="openIn">
+              <option value="app">WhatsApp app (phone or desktop)</option>
+              <option value="web">WhatsApp Web (browser)</option>
+            </select>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="autoSent" checked> Count a message as sent when I open it</label>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel" aria-labelledby="h-q">
+        <h2 id="h-q"><span class="step">3</span>Send</h2>
+        <div class="banner" id="sample" hidden>These are example contacts. Upload your own list to replace them.</div>
+        <div class="qhead">
+          <div class="count"><b id="cSent">0</b> of <span id="cTotal">0</span> sent</div>
+          <a class="btn btn-primary" id="next" target="wa_sender" rel="noopener" href="#">Open next</a>
+        </div>
+        <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+        <div class="banner bad" id="blocked" hidden></div>
+        <p class="note">WhatsApp opens with the message typed. Press Send (or Enter) there, then come back and click Open next.</p>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>#</th><th>Recipient</th><th>Number</th><th>Status</th><th></th></tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+        <div class="foot">
+          <button class="btn-sm" id="copyRes">Copy results</button>
+          <button class="btn-sm" id="reset">Reset progress</button>
+          <span class="toast" id="toast" role="status"></span>
+        </div>
+        <div class="tips">
+          <strong>Keep your number safe</strong>
+          <ul>
+            <li>Only message people who know your business and expect to hear from you.</li>
+            <li>Send in batches with short breaks. Large bursts to people who haven't saved your number can get it flagged as spam.</li>
+            <li>Ask recipients to save your number, and stop messaging anyone who asks you to.</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const KEY = "bulk-wa-sender-v1";
+  const SAMPLE = {
+    headers: ["Name", "Phone", "Company"],
+    data: [
+      { Name: "Ahmed (example)", Phone: "0501234501", Company: "Northwind Retail LLC" },
+      { Name: "Priya (example)", Phone: "+971 55 123 4502", Company: "Bluefin Distribution" },
+      { Name: "Rashid (example)", Phone: "971501234503", Company: "Harbor Supplies Co" },
+      { Name: "Bad number (example)", Phone: "12345", Company: "-" }
+    ]
+  };
+  const DEFAULT_MSG = "Dear {Name|Sir/Madam},\n\nGreetings from Acme Manufacturing. We'd like to share a quick update with you.\n\nThank you,\nAcme Manufacturing";
+
+  let state = { headers: [], data: [], phoneCol: "", statuses: {}, source: "", isSample: false };
+  let rows = [];
+
+  function load() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; } }
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        headers: state.headers, data: state.data, phoneCol: state.phoneCol, statuses: state.statuses,
+        source: state.source, isSample: state.isSample,
+        msg: $("msg").value, cc: $("cc").value, openIn: $("openIn").value, autoSent: $("autoSent").checked
+      }));
+    } catch (e) { /* storage unavailable: keep working in memory */ }
+  }
+
+  function normalise(raw, cc) {
+    let d = String(raw == null ? "" : raw).replace(/\D/g, "");
+    cc = String(cc || "").replace(/\D/g, "");
+    if (!d) return null;
+    if (d.startsWith("00")) d = d.slice(2);
+    else if (d.startsWith("0") && cc) d = cc + d.slice(1);
+    if (cc && d.startsWith(cc + "0")) d = cc + d.slice(cc.length + 1);
+    else if (cc && d.length <= 9) d = cc + d;
+    return d.length >= 10 && d.length <= 15 ? d : null;
+  }
+
+  function cellToString(v) {
+    if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v));
+    return v == null ? "" : String(v).trim();
+  }
+
+  function guessPhoneCol(headers, data) {
+    const byName = headers.find((h) => /whats|mobile|phone|number|contact|tel|cell/i.test(h));
+    if (byName) return byName;
+    let best = headers[0] || "", score = -1;
+    headers.forEach((h) => {
+      const s = data.slice(0, 30).filter((r) => (cellToString(r[h]).replace(/\D/g, "").length >= 7)).length;
+      if (s > score) { score = s; best = h; }
+    });
+    return best;
+  }
+
+  function setList(headers, data, source, isSample) {
+    headers = headers.map((h, i) => String(h || "").trim() || "Column " + (i + 1));
+    state.headers = headers;
+    state.data = data.map((r) => { const o = {}; headers.forEach((h) => (o[h] = cellToString(r[h]))); return o; })
+                     .filter((r) => headers.some((h) => r[h] !== ""));
+    state.phoneCol = guessPhoneCol(headers, state.data);
+    state.statuses = {};
+    state.source = source;
+    state.isSample = !!isSample;
+    renderAll();
+  }
+
+  function build() {
+    const seen = new Set();
+    rows = state.data.map((r, i) => {
+      const phone = normalise(r[state.phoneCol], $("cc").value);
+      let issue = "";
+      if (!phone) issue = "invalid";
+      else if (seen.has(phone)) issue = "duplicate";
+      if (phone) seen.add(phone);
+      const status = issue ? (issue === "invalid" ? "invalid" : "skipped") : (state.statuses[phone] || "pending");
+      return { i, data: r, phone, issue, status };
+    });
+  }
+
+  function fill(text, data) {
+    const map = {};
+    Object.keys(data).forEach((k) => (map[k.toLowerCase()] = data[k]));
+    return text.replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, def) => {
+      const v = map[k.trim().toLowerCase()];
+      if (v !== undefined && v !== "") return v;
+      if (def !== undefined) return def.trim();
+      return v === undefined ? m : "";
+    });
+  }
+
+  function missing() {
+    const first = rows.find((r) => !r.issue);
+    if (!first) return null;
+    return fill($("msg").value, first.data).match(/\{[^{}]+\}/g);
+  }
+
+  function link(r) {
+    const text = encodeURIComponent(fill($("msg").value, r.data));
+    return $("openIn").value === "web"
+      ? "https://web.whatsapp.com/send?phone=" + r.phone + "&text=" + text
+      : "https://wa.me/" + r.phone + "?text=" + text;
+  }
+
+  function displayName(r) {
+    const nameCol = state.headers.find((h) => /name|customer|contact person|client/i.test(h) && h !== state.phoneCol);
+    const other = nameCol || state.headers.find((h) => h !== state.phoneCol);
+    return (other && r.data[other]) || "—";
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+  function renderSetup() {
+    const sel = $("phoneCol");
+    sel.innerHTML = state.headers.map((h) => `<option${h === state.phoneCol ? " selected" : ""}>${esc(h)}</option>`).join("");
+    $("vars").innerHTML = state.headers.map((h) => `<button type="button" data-var="${esc(h)}">{${esc(h)}}</button>`).join("");
+    $("srcNote").textContent = state.source ? "Loaded: " + state.source : "";
+    $("sample").hidden = !state.isSample;
+  }
+
+  function renderStats() {
+    const valid = rows.filter((r) => !r.issue).length;
+    const invalid = rows.filter((r) => r.issue === "invalid").length;
+    const dup = rows.filter((r) => r.issue === "duplicate").length;
+    $("stats").innerHTML =
+      `<span class="chip ok">${valid} valid</span>` +
+      (invalid ? `<span class="chip bad">${invalid} invalid number${invalid > 1 ? "s" : ""}</span>` : "") +
+      (dup ? `<span class="chip warn">${dup} duplicate${dup > 1 ? "s" : ""} skipped</span>` : "");
+  }
+
+  function renderPreview() {
+    const first = rows.find((r) => !r.issue);
+    if (!first) { $("pvTo").textContent = "No valid recipients yet"; $("pvText").textContent = $("msg").value; $("pvWarn").hidden = true; return; }
+    const out = fill($("msg").value, first.data);
+    $("pvTo").textContent = "To +" + first.phone + " · " + displayName(first);
+    $("pvText").textContent = out || "(empty message)";
+    const left = out.match(/\{[^{}]+\}/g);
+    $("pvWarn").hidden = !left;
+    if (left) $("pvWarn").textContent = "No column matches " + left.join(", ") + ". Use one of the column buttons above, or add a fallback like {Name|Sir/Madam}.";
+  }
+
+  function renderQueue() {
+    const sendable = rows.filter((r) => !r.issue);
+    const sent = sendable.filter((r) => r.status === "sent").length;
+    $("cSent").textContent = sent;
+    $("cTotal").textContent = sendable.length;
+    $("bar").style.width = sendable.length ? (100 * sent / sendable.length) + "%" : "0";
+    const labels = { pending: "Pending", opened: "Opened", sent: "Sent", skipped: "Skipped", invalid: "Invalid" };
+    $("tbody").innerHTML = rows.map((r, n) => {
+      const done = r.status === "sent" || r.issue || r.status === "skipped";
+      const pill = r.issue === "duplicate" ? `<span class="pill skipped">Duplicate</span>` : `<span class="pill ${r.status}">${labels[r.status]}</span>`;
+      let act = "";
+      if (!r.issue) {
+        act = `<a class="btn btn-sm" href="${esc(link(r))}" target="wa_sender" rel="noopener" data-open="${r.i}">Open</a>`;
+        if (r.status !== "sent") act += `<button class="btn-sm" data-sent="${r.i}">Sent</button>`;
+        if (r.status === "pending" || r.status === "opened") act += `<button class="btn-sm" data-skip="${r.i}">Skip</button>`;
+        if (r.status === "sent" || r.status === "skipped") act += `<button class="btn-sm" data-undo="${r.i}">Undo</button>`;
+      }
+      return `<tr class="${done ? "done" : ""}"><td class="idx">${n + 1}</td><td class="who" title="${esc(displayName(r))}">${esc(displayName(r))}</td>` +
+             `<td class="num">${r.phone ? "+" + r.phone : esc(r.data[state.phoneCol] || "(blank)")}</td><td>${pill}</td><td class="act">${act}</td></tr>`;
+    }).join("") || `<tr><td colspan="5" class="note">Upload or paste a list to start.</td></tr>`;
+    const next = rows.find((r) => !r.issue && r.status === "pending");
+    const btn = $("next");
+    const miss = missing();
+    $("blocked").hidden = !miss;
+    if (miss) $("blocked").textContent = "Sending is paused: your list has no column for " + miss.join(", ") + ". Fix the message in step 2 first.";
+    if (next && miss) { btn.href = "#"; delete btn.dataset.open; btn.setAttribute("aria-disabled", "true"); btn.textContent = "Fix the message first"; }
+    else if (next) { btn.href = link(next); btn.dataset.open = next.i; btn.removeAttribute("aria-disabled"); btn.textContent = "Open next (" + (rows.indexOf(next) + 1) + ")"; }
+    else { btn.href = "#"; delete btn.dataset.open; btn.setAttribute("aria-disabled", "true"); btn.textContent = sendable.length ? "All done" : "Open next"; }
+  }
+
+  function renderAll() { build(); renderSetup(); renderStats(); renderPreview(); renderQueue(); save(); }
+  function refresh() { build(); renderStats(); renderPreview(); renderQueue(); save(); }
+
+  function setStatus(i, status) {
+    const r = rows.find((x) => x.i === Number(i));
+    if (!r || !r.phone) return;
+    if (status === "pending") delete state.statuses[r.phone]; else state.statuses[r.phone] = status;
+  }
+
+  function toast(t) { $("toast").textContent = t; clearTimeout(toast.t); toast.t = setTimeout(() => ($("toast").textContent = ""), 3000); }
+
+  // ---------- file + paste input ----------
+  function parseDelimited(text) {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) return null;
+    const delim = lines[0].includes("\t") ? "\t" : (lines[0].includes(";") && !lines[0].includes(",") ? ";" : ",");
+    const split = (line) => {
+      const out = []; let cur = "", q = false;
+      for (let k = 0; k < line.length; k++) {
+        const c = line[k];
+        if (c === '"') { if (q && line[k + 1] === '"') { cur += '"'; k++; } else q = !q; }
+        else if (c === delim && !q) { out.push(cur.trim()); cur = ""; }
+        else cur += c;
+      }
+      out.push(cur.trim()); return out;
+    };
+    return lines.map(split);
+  }
+
+  function fromMatrix(m, source, headerRow) {
+    let headers, body;
+    if (headerRow) { headers = m[0]; body = m.slice(1); }
+    else {
+      const width = Math.max(...m.map((r) => r.length));
+      headers = ["Phone", "Name"].concat(Array.from({ length: Math.max(0, width - 2) }, (_, k) => "Column " + (k + 3))).slice(0, Math.max(width, 1));
+      body = m;
+    }
+    headers = headers.map((h, i) => String(h || "").trim() || "Column " + (i + 1));
+    const data = body.map((r) => { const o = {}; headers.forEach((h, k) => (o[h] = r[k] == null ? "" : r[k])); return o; });
+    setList(headers, data, source, false);
+    toast(state.data.length + " rows loaded");
+  }
+
+  function readFile(f) {
+    if (!f) return;
+    const isExcel = /\.xlsx?$/i.test(f.name);
+    const reader = new FileReader();
+    reader.onerror = () => toast("Couldn't read that file. Try saving it again as .xlsx or .csv.");
+    if (isExcel) {
+      if (!window.XLSX) { toast("Excel reader didn't load. Save the file as CSV and upload that instead."); return; }
+      reader.onload = (e) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          const sh = wb.Sheets[wb.SheetNames[0]];
+          const m = XLSX.utils.sheet_to_json(sh, { header: 1, raw: true, defval: "" });
+          fromMatrix(m.filter((r) => r.some((c) => String(c).trim() !== "")), f.name + " (first sheet)", true);
+        } catch (err) { toast("Couldn't read that Excel file. Try saving it as CSV."); }
+      };
+      reader.readAsArrayBuffer(f);
+    } else {
+      reader.onload = (e) => {
+        const m = parseDelimited(String(e.target.result));
+        if (!m) { toast("That file is empty."); return; }
+        const headerRow = /[a-z]/i.test(m[0].join("")) && !m[0].some((c) => c.replace(/\D/g, "").length >= 7);
+        fromMatrix(m, f.name, headerRow);
+      };
+      reader.readAsText(f);
+    }
+  }
+
+  const drop = $("drop");
+  drop.addEventListener("click", () => $("file").click());
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+  $("file").addEventListener("change", (e) => { readFile(e.target.files[0]); e.target.value = ""; });
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => readFile(e.dataTransfer.files[0]));
+
+  function cleanBit(t) { return String(t).replace(/^[\s\-–:|]+|[\s\-–:|]+$/g, "").replace(/\s+/g, " "); }
+  function parsePasteLine(line) {
+    const parts = /[\t,;]/.test(line) ? line.split(/[\t,;]/) : [line];
+    let phone = ""; const texts = [];
+    parts.forEach((p) => {
+      const m = !phone && p.match(/\+?\d[\d\s\-().]{6,}\d/);
+      if (m) {
+        phone = m[0];
+        [p.slice(0, m.index), p.slice(m.index + m[0].length)].forEach((t) => { t = cleanBit(t); if (t) texts.push(t); });
+      } else { const t = cleanBit(p); if (t) texts.push(t); }
+    });
+    return { Phone: phone, Name: texts[0] || "", Company: texts.slice(1).join(", ") };
+  }
+
+  $("usePaste").addEventListener("click", () => {
+    const text = $("paste").value;
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) { toast("Type or paste at least one number first."); return; }
+    const m = parseDelimited(text);
+    const headerRow = m.length > 1 && /[a-z]/i.test(m[0].join("")) && !m[0].some((c) => c.replace(/\D/g, "").length >= 7);
+    if (headerRow) { fromMatrix(m, "pasted list", true); return; }
+    setList(["Name", "Phone", "Company"], lines.map(parsePasteLine), "typed list", false);
+    toast(lines.length + " people loaded");
+  });
+
+  // ---------- settings ----------
+  $("phoneCol").addEventListener("change", (e) => { state.phoneCol = e.target.value; state.statuses = {}; refresh(); });
+  $("cc").addEventListener("input", refresh);
+  $("msg").addEventListener("input", () => { renderPreview(); renderQueue(); save(); });
+  $("openIn").addEventListener("change", () => { renderQueue(); save(); });
+  $("autoSent").addEventListener("change", save);
+  $("vars").addEventListener("click", (e) => {
+    const v = e.target.closest("[data-var]"); if (!v) return;
+    const ta = $("msg"), ins = "{" + v.dataset.var + "}";
+    const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? ta.value.length;
+    ta.value = ta.value.slice(0, s) + ins + ta.value.slice(en);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = s + ins.length;
+    renderPreview(); renderQueue(); save();
+  });
+
+  // ---------- queue actions ----------
+  function onOpen(i) {
+    setTimeout(() => { setStatus(i, $("autoSent").checked ? "sent" : "opened"); refresh(); }, 0);
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-open],[data-sent],[data-skip],[data-undo]");
+    if (!t) return;
+    if (t.dataset.open !== undefined) {
+      if (t.getAttribute("aria-disabled") === "true") { e.preventDefault(); return; }
+      if (missing()) { e.preventDefault(); toast("Fix the blanks in the message before sending."); return; }
+      onOpen(t.dataset.open); return;
+    }
+    if (t.dataset.sent !== undefined) setStatus(t.dataset.sent, "sent");
+    if (t.dataset.skip !== undefined) setStatus(t.dataset.skip, "skipped");
+    if (t.dataset.undo !== undefined) setStatus(t.dataset.undo, "pending");
+    refresh();
+  });
+
+  $("copyRes").addEventListener("click", () => {
+    const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+    const csv = ["Recipient,Number,Status"].concat(rows.map((r) =>
+      [q(displayName(r)), q(r.phone ? "+" + r.phone : r.data[state.phoneCol] || ""), q(r.issue === "duplicate" ? "Duplicate" : r.status)].join(","))).join("\n");
+    const done = () => toast("Results copied. Paste them into Excel.");
+    const fallback = () => {
+      const ta = document.createElement("textarea"); ta.value = csv; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch (err) { toast("Copy didn't work in this view."); }
+      ta.remove();
+    };
+    try { navigator.clipboard.writeText(csv).then(done, fallback); } catch (err) { fallback(); }
+  });
+
+  $("reset").addEventListener("click", (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.confirm) { state.statuses = {}; refresh(); b.textContent = "Reset progress"; delete b.dataset.confirm; toast("Progress cleared"); return; }
+    b.dataset.confirm = "1"; b.textContent = "Click again to reset";
+    setTimeout(() => { b.textContent = "Reset progress"; delete b.dataset.confirm; }, 4000);
+  });
+
+  // ---------- start ----------
+  const saved = load();
+  if (saved && saved.headers && saved.headers.length) {
+    state = { headers: saved.headers, data: saved.data || [], phoneCol: saved.phoneCol, statuses: saved.statuses || {}, source: saved.source || "", isSample: !!saved.isSample };
+    $("msg").value = saved.msg != null ? saved.msg : DEFAULT_MSG;
+    if (saved.cc != null) $("cc").value = saved.cc;
+    if (saved.openIn) $("openIn").value = saved.openIn;
+    if (saved.autoSent === false) $("autoSent").checked = false;
+    renderAll();
+  } else {
+    $("msg").value = DEFAULT_MSG;
+    setList(SAMPLE.headers, SAMPLE.data, "", true);
+  }
+})();
+</script>
+
+</body></html>
